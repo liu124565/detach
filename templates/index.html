@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YOLOv8 Local WebUI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{--bg:#ffffff;--panel:#f7f9fc;--text:#132033;--muted:#5c6b84;--accent:#2563eb;--accent2:#16a34a;--border:#d7e0ec}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--text)}
+    header{padding:24px 28px 12px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.92);backdrop-filter:blur(10px);position:sticky;top:0;z-index:10}
+    .title{display:flex;align-items:center;gap:12px}
+    .badge{width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 18px var(--accent)}
+    h1{margin:0;font-size:20px}
+    .sub{color:var(--muted);font-size:13px;margin-top:6px}
+    input[type="number"], input[type="text"]{background:#ffffff;color:var(--text)}
+    main{padding:22px 28px 32px;display:grid;grid-template-columns:1fr;gap:18px;align-items:start}
+    section{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:18px;box-shadow:0 18px 40px rgba(18,32,51,.06)}
+    section h2{margin:0 0 14px;font-size:15px}
+    .tabs{display:flex;gap:8px;margin-bottom:14px}
+    .tab{border:1px solid var(--border);background:#ffffff;color:var(--text);padding:9px 12px;border-radius:10px;cursor:pointer}
+    .tab.active{background:rgba(37,99,235,.10);border-color:rgba(37,99,235,.35)}
+    .drop{border:1.5px dashed #94a3b8;border-radius:14px;padding:18px;text-align:center;background:#ffffff}
+    .drop input{display:none}
+    .drop label{display:inline-flex;align-items:center;justify-content:center;padding:10px 14px;border-radius:10px;background:var(--accent);color:#07111f;font-weight:700;cursor:pointer}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .card{background:#ffffff;border:1px solid var(--border);border-radius:12px;padding:12px}
+    .metric{font-size:22px;font-weight:700}
+    .muted{color:var(--muted);font-size:12px}
+    button.primary{border:none;background:var(--accent2);color:#ffffff;padding:10px 14px;border-radius:10px;font-weight:700;cursor:pointer}
+    button.secondary{border:1px solid var(--border);background:#ffffff;color:var(--text);padding:10px 14px;border-radius:10px;cursor:pointer}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    select{padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:#ffffff;color:var(--text)}
+    .progress{height:10px;background:#edf2f7;border:1px solid var(--border);border-radius:999px;overflow:hidden;width:260px}
+    .progress > div{height:100%;width:0;background:linear-gradient(90deg,#58a6ff,#22c55e);transition:width .2s ease}
+    .preview{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .preview img{width:100%;aspect-ratio:1 / 1;object-fit:contain;background:#ffffff}
+    img{max-width:100%;border-radius:10px;border:1px solid var(--border)}
+    .zoomable{cursor:zoom-in}
+    .list{max-height:260px;overflow:auto;margin-top:10px}
+    .item{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid rgba(34,48,77,.6);font-size:13px}
+    .pill{padding:4px 8px;border-radius:999px;font-size:12px}
+    .ok{background:rgba(34,197,94,.15);color:#86efac}
+    .no{background:rgba(239,68,68,.15);color:#fca5a5}
+    canvas{width:100%!important;height:280px!important}
+    .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .modal{position:fixed;inset:0;background:rgba(15,23,42,.72);display:none;align-items:center;justify-content:center;z-index:100}
+    .modal.open{display:flex}
+    .modal img{max-width:min(92vw,1200px);max-height:88vh;box-shadow:0 20px 80px rgba(0,0,0,.45);background:#fff}
+    .logbox{margin-top:12px;background:#ffffff;border:1px solid var(--border);border-radius:12px;padding:12px;height:220px;overflow:auto;font-size:12px;line-height:1.5;white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+    @media (max-width: 1100px){.preview,.two,.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title"><div class="badge"></div><h1>YOLOv8 Local WebUI</h1></div>
+    <div class="sub">Single image inference, folder batch inference, and a minimal training panel.</div>
+    <div class="sub" id="modelMeta">Loading model...</div>
+  </header>
+  <main>
+    <section>
+      <h2>Inference</h2>
+      <div class="tabs">
+        <button class="tab active" data-mode="single">Single Image</button>
+        <button class="tab" data-mode="batch">Folder Batch</button>
+        <button class="tab" data-mode="train">Train</button>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="muted">Detection model</div>
+        <div class="row" style="margin-top:8px">
+          <select id="modelSelect"></select>
+          <button class="secondary" id="applyModel">Apply model</button>
+          <div class="progress"><div id="downloadBar"></div></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <select id="deviceSelect">
+            <option value="auto">Auto</option>
+            <option value="cpu">CPU</option>
+            <option value="cuda">GPU / CUDA</option>
+          </select>
+          <div style="display:flex;align-items:center;gap:8px;min-width:260px">
+            <span class="sub">Conf</span>
+            <input id="confSelect" type="range" min="0.05" max="0.95" step="0.05" value="0.65" style="flex:1" />
+            <span class="sub" id="confValue">0.65</span>
+          </div>
+          <div class="sub" id="downloadText">Ready</div>
+        </div>
+        <div class="sub" id="inferenceTime" style="margin-top:8px">Inference time: -</div>
+      </div>
+
+      <div id="singlePane">
+        <div class="drop">
+          <input id="singleFile" type="file" accept="image/*" />
+          <label for="singleFile">Choose one image</label>
+          <div class="sub" id="singleName" style="margin-top:10px">No file selected</div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="primary" id="runSingle">Run detection</button>
+          <button class="secondary" id="clearSingle">Clear</button>
+        </div>
+      </div>
+
+      <div id="batchPane" style="display:none">
+        <div class="drop">
+          <input id="folderFiles" type="file" webkitdirectory directory multiple accept="image/*" />
+          <label for="folderFiles">Choose folder</label>
+          <div class="sub" id="folderName" style="margin-top:10px">No folder selected</div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="primary" id="runBatch">Run batch</button>
+          <button class="secondary" id="clearBatch">Clear</button>
+        </div>
+        <div class="card" style="margin-top:12px">
+          <div class="muted">Batch progress</div>
+          <div class="progress" style="width:100%;margin-top:8px"><div id="batchProgressBar"></div></div>
+          <div class="sub" id="batchProgressText" style="margin-top:8px">Idle</div>
+          <div class="sub" id="batchResultDir" style="margin-top:8px">Result folder: -</div>
+        </div>
+      </div>
+
+      <div id="trainPane" style="display:none">
+        <div class="card" style="margin-bottom:14px">
+          <div class="row">
+            <button class="secondary" id="checkEnv">Check env</button>
+            <select id="cudaSelect">
+              <option value="auto">Auto</option>
+              <option value="cpu">CPU only</option>
+              <option value="cu121">CUDA 12.1</option>
+              <option value="cu124">CUDA 12.4</option>
+            </select>
+            <button class="secondary" id="genPyTorch">Generate PyTorch cmd</button>
+          </div>
+          <div class="logbox" id="envLog" style="height:140px;margin-top:12px"></div>
+        </div>
+        <div class="grid">
+          <div class="card">
+            <div class="muted">Task name</div>
+            <input id="taskName" style="width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--border);background:#ffffff;color:var(--text)" placeholder="deeppcb_defect" />
+          </div>
+          <div class="card">
+            <div class="muted">data.yaml</div>
+            <input id="dataYaml" style="width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--border);background:#ffffff;color:var(--text)" placeholder="D:\\dataset\\deeppcb_yolo\\data.yaml" />
+          </div>
+          <div class="card">
+            <div class="muted">Base model</div>
+            <select id="trainBaseModel" style="width:100%;margin-top:8px"></select>
+          </div>
+          <div class="card">
+            <div class="muted">epochs / imgsz / batch</div>
+            <div class="row" style="margin-top:8px">
+              <input id="epochs" type="number" value="10" min="1" style="width:90px;padding:10px;border-radius:10px;border:1px solid var(--border);background:#ffffff;color:var(--text)" />
+              <input id="imgsz" type="number" value="640" min="32" style="width:90px;padding:10px;border-radius:10px;border:1px solid var(--border);background:#ffffff;color:var(--text)" />
+              <input id="batch" type="number" value="8" min="1" style="width:90px;padding:10px;border-radius:10px;border:1px solid var(--border);background:#ffffff;color:var(--text)" />
+            </div>
+          </div>
+          <div class="card">
+            <div class="muted">Output root</div>
+            <input id="projectRoot" style="width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--border);background:#ffffff;color:var(--text)" placeholder="C:\\Users\\A0000\\Desktop\\test_detach" />
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="primary" id="runTrain">Start training</button>
+          <button class="secondary" id="stopTrain">Stop training</button>
+        </div>
+        <div class="sub" id="trainStatus" style="margin-top:10px">Idle</div>
+        <div class="logbox" id="trainLog"></div>
+      </div>
+
+      <div class="preview">
+        <div>
+          <div class="muted">Original / Result</div>
+          <img id="previewImage" alt="preview" style="margin-top:8px;display:none" class="zoomable" />
+        </div>
+        <div>
+          <div class="muted">Annotated output</div>
+          <img id="resultImage" alt="result" style="margin-top:8px;display:none" class="zoomable" />
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Stats</h2>
+      <div class="two">
+        <div class="card"><div class="muted">Files</div><div class="metric" id="filesCount">0</div></div>
+        <div class="card"><div class="muted">Detected files</div><div class="metric" id="detectedCount">0</div></div>
+      </div>
+      <div style="margin-top:14px">
+        <canvas id="categoryChart"></canvas>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <div class="muted">Category distribution</div>
+        <div class="list" id="resultList"></div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <div class="muted">Label mapping</div>
+        <div class="list" id="labelMapList"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal" class="modal">
+    <img id="modalImg" alt="zoomed preview" />
+  </div>
+
+  <script>
+    const tabs = [...document.querySelectorAll('.tab')];
+    const panes = {single: singlePane, batch: batchPane, train: trainPane};
+    tabs.forEach(btn => btn.addEventListener('click', () => {
+      tabs.forEach(x => x.classList.remove('active'));
+      btn.classList.add('active');
+      Object.entries(panes).forEach(([k, pane]) => pane.style.display = k === btn.dataset.mode ? 'block' : 'none');
+    }));
+
+    fetch('/api/meta').then(r => r.json()).then(data => {
+      modelMeta.textContent = `Model: ${data.model_display || data.model_name} | Task: ${data.task}`;
+      downloadText.textContent = data.label_source ? `Label source: ${data.label_source}` : 'Ready';
+      const official = (data.model_options || []).map(name => ({ value: name, label: name }));
+      const local = (data.local_weights || []).map(name => ({
+        value: name,
+        label: `local: ${name.replace(/^.*?runs[\\/]/, 'runs/').replace(/^.*?trained_models[\\/]/, 'trained_models/')}`,
+      }));
+      const all = [...official, ...local];
+      const optionsHtml = all.map(item => `<option value="${item.value}" ${item.value === data.model_name ? 'selected' : ''}>${item.label}</option>`).join('');
+      modelSelect.innerHTML = optionsHtml;
+      trainBaseModel.innerHTML = optionsHtml;
+      if (Array.isArray(data.labels) && data.labels.length) {
+        labelMapList.innerHTML = data.labels.map((x, i) => `<div class="item"><span>${i}: ${x}</span><span class="pill ok">label</span></div>`).join('');
+      }
+    });
+
+    let pollTimer = null;
+    async function pollDownload(modelName) {
+      if (pollTimer) clearInterval(pollTimer);
+      const tick = async () => {
+        const res = await fetch(`/api/download-status?model_name=${encodeURIComponent(modelName)}`);
+        const data = await res.json();
+        downloadBar.style.width = `${data.progress || 0}%`;
+        if (data.status === 'downloading') {
+          downloadText.textContent = `Downloading ${modelName}... ${data.progress || 0}%`;
+          return;
+        }
+        if (data.status === 'ready') {
+          downloadText.textContent = `${modelName} ready`;
+          clearInterval(pollTimer);
+          pollTimer = null;
+          modelMeta.textContent = `Model: ${modelName} | Task: detect`;
+          return;
+        }
+        if (data.status === 'error') {
+          downloadText.textContent = `Download failed: ${data.message || 'unknown error'}`;
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      };
+      await tick();
+      pollTimer = setInterval(tick, 800);
+    }
+
+    applyModel.addEventListener('click', async () => {
+      const fd = new FormData();
+      fd.append('model_name', modelSelect.value);
+      const res = await fetch('/api/set-model', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.status === 'downloading') {
+        downloadText.textContent = `Downloading ${data.model_name}...`;
+        downloadBar.style.width = '1%';
+        pollDownload(data.model_name);
+        return;
+      }
+      downloadBar.style.width = '100%';
+      downloadText.textContent = `${data.model_name} ready`;
+      modelMeta.textContent = `Model: ${data.model_display || data.model_name} | Task: ${data.task}`;
+      modelSelect.value = data.model_name;
+      if (Array.isArray(data.labels)) {
+        labelMapList.innerHTML = data.labels.map((x, i) => `<div class="item"><span>${i}: ${x}</span><span class="pill ok">label</span></div>`).join('');
+      }
+      if (data.label_source) {
+        downloadText.textContent = `Label source: ${data.label_source}`;
+      }
+    });
+
+    const singleFile = document.getElementById('singleFile');
+    const folderFiles = document.getElementById('folderFiles');
+    singleFile.addEventListener('change', () => {
+      singleName.textContent = singleFile.files[0]?.name || 'No file selected';
+      if (singleFile.files[0]) {
+        previewImage.src = URL.createObjectURL(singleFile.files[0]);
+        previewImage.style.display = 'block';
+      }
+      resultImage.removeAttribute('src');
+      resultImage.style.display = 'none';
+      resultList.innerHTML = '';
+      filesCount.textContent = '0';
+      detectedCount.textContent = '0';
+      chart.data.labels = [];
+      chart.data.datasets[0].data = [];
+      chart.update();
+      inferenceTime.textContent = 'Inference time: -';
+    });
+    folderFiles.addEventListener('change', () => folderName.textContent = folderFiles.files.length ? `${folderFiles.files.length} files selected` : 'No folder selected');
+
+    const ctx = document.getElementById('categoryChart');
+    const chart = new Chart(ctx, {
+      type: 'pie',
+      data: { labels: [], datasets: [
+        { label: 'Category count', data: [], backgroundColor: ['#58a6ff','#22c55e','#f59e0b','#a855f7','#ef4444','#14b8a6','#eab308','#06b6d4'] }
+      ]},
+      options: { responsive: true }
+    });
+
+    const modal = document.getElementById('modal');
+    const modalImg = document.getElementById('modalImg');
+    const batchProgressBar = document.getElementById('batchProgressBar');
+    const batchProgressText = document.getElementById('batchProgressText');
+    const batchResultDir = document.getElementById('batchResultDir');
+    let batchTimer = null;
+    let batchJobId = null;
+    const confSelect = document.getElementById('confSelect');
+    const confValue = document.getElementById('confValue');
+    confSelect.addEventListener('input', () => { confValue.textContent = Number(confSelect.value).toFixed(2); });
+    function wireZoom(img) {
+      img.addEventListener('click', () => {
+        if (!img.src) return;
+        modalImg.src = img.src;
+        modal.classList.add('open');
+      });
+    }
+    wireZoom(previewImage);
+    wireZoom(resultImage);
+    modal.addEventListener('click', () => modal.classList.remove('open'));
+
+    function renderResults(items) {
+      resultList.innerHTML = items.map(item => `
+        <div class="item">
+          <span>${item.name || item.filename}</span>
+          <span class="pill ${item.count ? 'ok' : 'no'}">${item.count ?? (item.detected ? 'Detected' : 'None')}</span>
+        </div>`).join('');
+    }
+
+    function setStats(files, detected) {
+      filesCount.textContent = files;
+      detectedCount.textContent = detected;
+    }
+
+    function appendLog(el, text) {
+      const nearBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+      el.textContent += text;
+      const maxChars = 30000;
+      if (el.textContent.length > maxChars) {
+        el.textContent = el.textContent.slice(el.textContent.length - maxChars);
+      }
+      if (nearBottom) {
+        el.scrollTop = el.scrollHeight;
+      }
+    }
+
+    async function restoreTrainingState() {
+      try {
+        const s = await fetch('/api/train-status').then(r => r.json());
+        if (s.train_active || s.status === 'running') {
+          trainStatus.textContent = `${s.status}: ${s.message || ''}`;
+          const tail = await fetch('/api/train-logs?since=0&limit=300').then(r => r.json());
+          trainLog.textContent = tail.lines.join('\n');
+          if (tail.truncated) {
+            trainLog.textContent = `... trimmed older logs ...\n${trainLog.textContent}`;
+          }
+          let since = tail.next_since || 0;
+          const timer = setInterval(async () => {
+            const status = await fetch('/api/train-status').then(r => r.json());
+            trainStatus.textContent = `${status.status}: ${status.message || ''}`;
+            const logs = await fetch(`/api/train-logs?since=${since}&limit=300`).then(r => r.json());
+            since = logs.next_since || since;
+            if (logs.lines && logs.lines.length) {
+              appendLog(trainLog, logs.lines.join('\n') + '\n');
+            }
+            if (!status.train_active && status.status !== 'running') {
+              clearInterval(timer);
+            }
+          }, 1500);
+          window.__trainTimer = timer;
+        } else {
+          trainStatus.textContent = `${s.status || 'idle'}: ${s.message || 'Idle'}`;
+        }
+      } catch (err) {
+        trainStatus.textContent = `Status unavailable: ${err}`;
+      }
+    }
+
+    runSingle.addEventListener('click', async () => {
+      if (!singleFile.files[0]) return alert('Please choose one image first.');
+      const fd = new FormData();
+      fd.append('file', singleFile.files[0]);
+      fd.append('device', deviceSelect.value);
+      fd.append('conf', confSelect.value);
+      const res = await fetch('/api/predict-image', { method: 'POST', body: fd });
+      const data = await res.json();
+      setStats(1, data.detected ? 1 : 0);
+      renderResults(data.class_counts?.length ? data.class_counts : [{ filename: data.filename, count: 0 }]);
+      resultImage.src = `data:image/jpeg;base64,${data.annotated_image}`;
+      resultImage.style.display = 'block';
+      inferenceTime.textContent = `Inference time: ${data.inference_time_ms ?? '-'} ms (${data.device_used || deviceSelect.value})`;
+      chart.data.labels = (data.class_counts || []).map(x => x.name);
+      chart.data.datasets[0].data = (data.class_counts || []).map(x => x.count);
+      chart.update();
+    });
+
+    document.getElementById('clearSingle').addEventListener('click', () => {
+      singleFile.value = '';
+      singleName.textContent = 'No file selected';
+      previewImage.removeAttribute('src');
+      previewImage.style.display = 'none';
+      resultImage.removeAttribute('src');
+      resultImage.style.display = 'none';
+    });
+
+    document.getElementById('clearBatch').addEventListener('click', () => {
+      folderFiles.value = '';
+      folderName.textContent = 'No folder selected';
+      batchProgressBar.style.width = '0%';
+      batchProgressText.textContent = 'Idle';
+      batchResultDir.textContent = 'Result folder: -';
+    });
+
+    runBatch.addEventListener('click', async () => {
+      if (!folderFiles.files.length) return alert('Please choose a folder first.');
+      if (batchTimer) {
+        clearInterval(batchTimer);
+        batchTimer = null;
+      }
+      const fd = new FormData();
+      const rel = [];
+      [...folderFiles.files].forEach(f => { fd.append('files', f); rel.push(f.webkitRelativePath || f.name); });
+      fd.append('relative_paths', JSON.stringify(rel));
+      fd.append('device', deviceSelect.value);
+      fd.append('conf', confSelect.value);
+      fd.append('task_name', (document.getElementById('taskName').value || 'batch').trim() || 'batch');
+      fd.append('output_root', document.getElementById('projectRoot').value.trim() || '.');
+      batchProgressBar.style.width = '1%';
+      batchProgressText.textContent = 'Submitting batch job...';
+      batchResultDir.textContent = 'Result folder: pending...';
+      const res = await fetch('/api/predict-folder', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!data.ok) {
+        batchProgressText.textContent = `Failed: ${data.message || 'unknown error'}`;
+        return;
+      }
+      batchJobId = data.job_id;
+      batchTimer = setInterval(async () => {
+        const s = await fetch(`/api/predict-folder-status?job_id=${batchJobId}`).then(r => r.json());
+        batchProgressBar.style.width = `${s.progress || 0}%`;
+        batchProgressText.textContent = `${s.status}: ${(s.processed || 0)}/${(s.total || 0)} ${s.message || ''}`.trim();
+        batchResultDir.textContent = `Result folder: ${s.result_dir || '-'}`;
+        if (s.status === 'finished') {
+          clearInterval(batchTimer);
+          batchTimer = null;
+          setStats(s.summary.files, s.summary.detected_files);
+          renderResults((s.class_counts || []).length ? s.class_counts : s.results || []);
+          chart.data.labels = (s.class_counts || []).map(x => x.name);
+          chart.data.datasets[0].data = (s.class_counts || []).map(x => x.count);
+          chart.update();
+          inferenceTime.textContent = `Batch inference: ${s.summary.inference_time_ms_avg} ms avg, ${s.summary.device_used || deviceSelect.value}`;
+          batchProgressBar.style.width = '100%';
+        }
+        if (s.status === 'cancelled') {
+          clearInterval(batchTimer);
+          batchTimer = null;
+          batchProgressText.textContent = `Cancelled: ${(s.processed || 0)}/${(s.total || 0)} ${s.message || ''}`.trim();
+        }
+        if (s.status === 'error') {
+          clearInterval(batchTimer);
+          batchTimer = null;
+          batchProgressText.textContent = `Error: ${s.message || 'unknown error'}`;
+          if (s.error_detail) {
+            batchResultDir.textContent = `Debug: ${s.error_detail}`;
+          }
+        }
+      }, 1000);
+    });
+
+    async function stopBatchJob(reason = 'refresh requested') {
+      if (!batchTimer && !batchJobId) return;
+      try {
+        await fetch('/api/predict-stop', { method: 'POST' });
+      } catch (_) {}
+      if (batchTimer) {
+        clearInterval(batchTimer);
+        batchTimer = null;
+      }
+      batchJobId = null;
+      batchProgressText.textContent = reason;
+    }
+
+    window.addEventListener('beforeunload', () => {
+      navigator.sendBeacon('/api/predict-stop', new Blob([], { type: 'application/x-www-form-urlencoded' }));
+    });
+
+    runTrain.addEventListener('click', async () => {
+      trainStatus.textContent = 'Submitting training request...';
+      trainLog.textContent = '';
+      const dataYaml = document.getElementById('dataYaml').value.trim();
+      const taskName = document.getElementById('taskName').value.trim();
+      const baseModel = document.getElementById('trainBaseModel').value;
+      const projectRoot = document.getElementById('projectRoot').value.trim();
+      if (!taskName) return alert('Please enter task name.');
+      if (!dataYaml) return alert('Please enter data.yaml path.');
+      const fd = new FormData();
+      fd.append('data_yaml', dataYaml);
+      fd.append('task_name', taskName);
+      fd.append('base_model', baseModel);
+      fd.append('epochs', document.getElementById('epochs').value);
+      fd.append('imgsz', document.getElementById('imgsz').value);
+      fd.append('batch', document.getElementById('batch').value);
+      fd.append('project_root', projectRoot || '.');
+      let data;
+      let timer = null;
+      try {
+        const res = await fetch('/api/train', { method: 'POST', body: fd });
+        data = await res.json();
+      } catch (err) {
+        trainStatus.textContent = 'Server not reachable. Check uvicorn is running.';
+        appendLog(trainLog, `[client error] ${err}\n`);
+        return;
+      }
+      if (!data.ok) {
+        trainStatus.textContent = `Training failed to start: ${data.message || 'unknown error'}`;
+        return;
+      }
+      trainStatus.textContent = `Submitted: ${data.message || 'ok'}`;
+      let since = 0;
+      const pushLogs = async () => {
+        const logs = await fetch(`/api/train-logs?since=${since}&limit=300`).then(r => r.json());
+        since = logs.next_since || since;
+        if (logs.lines && logs.lines.length) {
+          appendLog(trainLog, logs.lines.join('\n') + '\n');
+        }
+      };
+      timer = setInterval(async () => {
+        const s = await fetch('/api/train-status').then(r => r.json());
+        trainStatus.textContent = `${s.status}: ${s.message || ''}`;
+        await pushLogs();
+        if (s.status === 'finished') {
+          clearInterval(timer);
+          await pushLogs();
+          trainStatus.textContent = `Done. Saved: ${s.best_model}`;
+        }
+        if (s.status === 'error') {
+          clearInterval(timer);
+          await pushLogs();
+        }
+      }, 1000);
+      await pushLogs();
+      window.__trainTimer = timer;
+    });
+
+    stopTrain.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/train-stop', { method: 'POST' });
+        const data = await res.json();
+        trainStatus.textContent = `${data.status}: ${data.message || ''}`;
+        appendLog(trainLog, `[client] stop requested\n`);
+        if (window.__trainTimer) {
+          clearInterval(window.__trainTimer);
+          window.__trainTimer = null;
+        }
+      } catch (err) {
+        trainStatus.textContent = 'Failed to stop training';
+        appendLog(trainLog, `[client error] ${err}\n`);
+      }
+    });
+
+    checkEnv.addEventListener('click', async () => {
+      envLog.textContent = 'Checking local config...\\n';
+      try {
+        const data = await fetch('/api/local-config').then(r => r.json());
+        envLog.textContent += JSON.stringify(data, null, 2);
+      } catch (err) {
+        envLog.textContent += `[error] ${err}`;
+      }
+    });
+
+    genPyTorch.addEventListener('click', async () => {
+      try {
+        const data = await fetch(`/api/install-pytorch-cmd?cuda=${encodeURIComponent(cudaSelect.value)}`).then(r => r.json());
+        envLog.textContent = data.command || '';
+      } catch (err) {
+        envLog.textContent = `[error] ${err}`;
+      }
+    });
+
+    restoreTrainingState();
+  </script>
+</body>
+</html>

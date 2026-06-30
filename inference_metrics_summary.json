@@ -1,0 +1,29 @@
+{
+  "model": "runs\\DeepPcbDetach_yolov8x\\weights\\best.pt",
+  "dataset": "DeepPCB val",
+  "images": 301,
+  "device": "cuda:0",
+  "cuda_available": true,
+  "device_name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+  "conf": 0.65,
+  "avg_ms": 53.83,
+  "median_ms": 51.86,
+  "min_ms": 46.56,
+  "max_ms": 127.71,
+  "fps": 18.58,
+  "detected_files": 197,
+  "detected_rate": 65.45,
+  "pred_boxes": 857,
+  "precision": 0.8302,
+  "recall": 0.8196,
+  "map50": 0.9077,
+  "map50_95": 0.5815,
+  "class_counts": {
+    "5": 335,
+    "4": 102,
+    "0": 146,
+    "1": 73,
+    "3": 85,
+    "2": 116
+  }
+}
